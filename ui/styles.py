@@ -8,6 +8,23 @@ data-completeness indicators in ui/single_stock.py.
 
 Call inject_custom_css() once, near the top of app.py, before rendering
 any page content.
+
+UPDATED (this pass): hid Streamlit's default top toolbar (the "Deploy"
+button, hamburger menu, running-status spinner, and the thin colored
+"decoration" bar). This is what was showing up as a stray "Dep" text in
+the top-right corner of the screenshot that prompted this change — not
+a bug in .board-panel/.board-title or anything else here, just
+Streamlit's own native chrome sitting on top of the custom header
+app.py now renders. Hiding it also frees the vertical space Streamlit
+normally reserves for that header, so .block-container's padding-top
+was reduced to match — if content now sits too close to the browser's
+top edge, nudge that value back up.
+
+REMOVED (this pass): the "Page switcher (replaces st.tabs)" block
+targeting div[data-testid="stRadio"] — app.py no longer uses st.radio
+for page navigation (it's on streamlit-option-menu now), so that CSS
+was dead weight. If page nav ever moves back to st.radio, that block is
+recoverable from version history rather than needing to be rewritten.
 """
 
 import streamlit as st
@@ -19,7 +36,25 @@ def inject_custom_css():
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
         * { font-family: 'Inter', -apple-system, sans-serif; }
 
-        .main .block-container { padding-top: 1.6rem; padding-bottom: 2rem; max-width: 1180px; }
+        /* ---- Hide Streamlit's native toolbar/chrome ----
+           #MainMenu = hamburger menu, footer = "Made with Streamlit",
+           stToolbar = the Deploy button + menu container specifically
+           (this is what was showing as stray "Dep..." text), stDecoration
+           = the thin colored bar Streamlit draws across the very top,
+           stStatusWidget = the running-man spinner. header hides the
+           reserved header bar itself. All modern Streamlit build targets;
+           if a future Streamlit version renames these test-ids, this
+           block simply stops matching rather than breaking anything. */
+        #MainMenu { visibility: hidden; }
+        footer { visibility: hidden; }
+        header { visibility: hidden; height: 0%; }
+        [data-testid="stToolbar"] { visibility: hidden; height: 0%; }
+        [data-testid="stDecoration"] { visibility: hidden; height: 0%; }
+        [data-testid="stStatusWidget"] { visibility: hidden; height: 0%; }
+
+        /* padding-top reduced from 1.6rem — Streamlit no longer reserves
+           space for its native header now that it's hidden above. */
+        .main .block-container { padding-top: 0.9rem; padding-bottom: 2rem; max-width: 1180px; }
 
         section[data-testid="stAppViewContainer"] {
             background: radial-gradient(circle at 15% 0%, #181a32 0%, #0a0a12 45%, #0a0a12 100%);
@@ -215,6 +250,8 @@ def inject_custom_css():
         .cat-title.balance { color: #fb923c; }
         .cat-title.momentum { color: #60a5fa; }
         .cat-title.quality { color: #f472b6; }
+        .cat-card.street { border-top-color: #22d3ee; }
+        .cat-title.street { color: #22d3ee; }
 
         .warning-banner {
             background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.3);
@@ -236,52 +273,6 @@ def inject_custom_css():
         div[data-testid="stVerticalBlockBorderWrapper"]:hover {
             box-shadow: 0 6px 20px rgba(0,0,0,0.25);
             transform: translateY(-1px);
-        }
-        /* ---- Page switcher (replaces st.tabs) ----
-           app.py switched from st.tabs to st.radio bound to
-           session_state["active_page"], because st.tabs has no API to
-           switch tabs from code — Batch's "Go to Compare" button needs
-           that. This makes the radio look like the same pill-tab bar
-           .stTabs used.
-
-           NOTE: an earlier version of this CSS tried to hide the native
-           radio circle with a descendant selector (`label div:first-child`),
-           which matched too broadly across Streamlit's actual DOM and
-           hid the option TEXT along with the circle — empty pills, no
-           labels. This version deliberately does NOT try to hide the
-           circle at all (that requires knowing the exact DOM structure,
-           which varies by Streamlit version) — it just recolors it to
-           match the theme via `accent-color`, a plain CSS property that
-           can't accidentally hide anything else. If you want the circle
-           fully hidden for an exact match to the old tab look, send me
-           the rendered HTML for one `div[data-testid="stRadio"]` (right-
-           click → Inspect in the browser) and I'll target it precisely
-           instead of guessing again. */
-        div[data-testid="stRadio"] > div[role="radiogroup"] {
-            gap: 2px; background: rgba(20,20,32,0.6); backdrop-filter: blur(8px);
-            padding: 4px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.07);
-            width: fit-content; flex-direction: row;
-        }
-        div[data-testid="stRadio"] label {
-            border-radius: 8px !important;
-            padding: 4px 14px !important; margin: 0 !important;
-            transition: background 0.18s ease; cursor: pointer;
-        }
-        div[data-testid="stRadio"] label:hover {
-            background: rgba(255,255,255,0.05) !important;
-        }
-        div[data-testid="stRadio"] input[type="radio"] {
-            accent-color: #5a8aff;
-        }
-        div[data-testid="stRadio"] label p {
-            font-size: 12.5px !important; font-weight: 600; color: #c4c8d6 !important;
-        }
-        div[data-testid="stRadio"] label:has(input:checked) {
-            background: linear-gradient(135deg, rgba(90,138,255,0.25) 0%, rgba(59,95,224,0.25) 100%) !important;
-            box-shadow: 0 2px 10px rgba(90,138,255,0.2);
-        }
-        div[data-testid="stRadio"] label:has(input:checked) p {
-            color: #ffffff !important;
         }
     </style>
     """, unsafe_allow_html=True)

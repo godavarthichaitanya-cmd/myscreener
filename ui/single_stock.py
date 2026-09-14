@@ -290,7 +290,8 @@ def render_technicals_tab(d):
 
 
 def render_valuation_quality_tab(d, fund, saved):
-    gr1, gr2 = st.columns(2)
+    gr1, gr2, gr3 = st.columns(3)
+
     with gr1:
         st.markdown('<div class="cat-card valuation">', unsafe_allow_html=True)
         st.markdown('<div class="cat-title valuation">💰 Graham Fair Value</div>', unsafe_allow_html=True)
@@ -339,6 +340,29 @@ def render_valuation_quality_tab(d, fund, saved):
                     if rlc2.button("🗑️", key=f"remove_gtt_{d['symbol']}_{lvl}"):
                         remove_gtt_level(d["symbol"], lvl)
                         st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with gr3:
+        st.markdown('<div class="cat-card street">', unsafe_allow_html=True)
+        st.markdown('<div class="cat-title street">📊 Street View</div>', unsafe_allow_html=True)
+        consensus = d.get("analyst_consensus")  # populated by add_analyst_consensus_fields() in bundle
+        if not consensus or not consensus.get("rec_counts"):
+            st.caption("N/A — no analyst coverage data available for this stock.")
+        else:
+            rc = consensus["rec_counts"]
+            pt = consensus.get("price_targets")
+            buy = rc["strong_buy"] + rc["buy"]
+            sell = rc["sell"] + rc["strong_sell"]
+
+            sc1, sc2, sc3 = st.columns(3)
+            sc1.metric("Buy", buy)
+            sc2.metric("Hold", rc["hold"])
+            sc3.metric("Sell", sell)
+
+            if pt and pt.get("mean"):
+                upside = ((pt["mean"] / pt["current"]) - 1) * 100 if pt.get("current") else None
+                upside_str = f" ({upside:+.1f}% vs CMP)" if upside is not None else ""
+                st.caption(f"Avg target ₹{pt['mean']:.0f} (range ₹{pt['low']:.0f}–₹{pt['high']:.0f}){upside_str} · {buy+rc['hold']+sell} analysts, last {rc['period']}")
         st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="cat-card quality">', unsafe_allow_html=True)

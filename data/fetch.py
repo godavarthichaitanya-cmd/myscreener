@@ -517,3 +517,53 @@ def fetch_eps_cagr(symbol: str):
         return _fetch_eps_cagr_raw(symbol)
     except Exception:
         return None
+
+@st.cache_data(ttl=3600)
+def _fetch_analyst_consensus_raw(symbol: str) -> dict:
+    """Raw fetch — let exceptions propagate so failures aren't cached as success."""
+    ticker = yf.Ticker(f"{symbol}.NS")
+    
+    # Recommendation counts (Strong Buy/Buy/Hold/Sell/Strong Sell, most recent period)
+    rec_df = ticker.recommendations
+    rec_counts = None
+    if rec_df is not None and not rec_df.empty:
+        latest = rec_df.iloc[0]  # most recent period row
+        rec_counts = {
+            "strong_buy": int(latest.get("strongBuy", 0)),
+            "buy": int(latest.get("buy", 0)),
+            "hold": int(latest.get("hold", 0)),
+            "sell": int(latest.get("sell", 0)),
+            "strong_sell": int(latest.get("strongSell", 0)),
+            "period": str(latest.get("period", "0m")),
+        }
+        period_map = {"0m": "this month", "-1m": "1mo ago", "-2m": "2mo ago", "-3m": "3mo ago"}
+        rec_counts["period"] = period_map.get(str(latest.get("period", "0m")), str(latest.get("period", "0m")))
+
+    # Price targets (mean/high/low/current, analyst count)
+    pt = ticker.analyst_price_targets
+    price_targets = None
+    if pt:
+        price_targets = {
+            "mean": pt.get("mean"),
+            "high": pt.get("high"),
+            "low": pt.get("low"),
+            "current": pt.get("current"),
+            "num_analysts": pt.get("numberOfAnalystOpinions"),
+        }
+
+    return {"rec_counts": rec_counts, "price_targets": price_targets}
+
+
+def fetch_analyst_consensus(symbol: str) -> dict | None:
+    """
+    Wrapper — catches fetch failures and returns None instead of caching
+    a fake-empty dict as if it were a real (but empty) result.
+    """
+    try:
+        data = _fetch_analyst_consensus_raw(symbol)
+        # If both pieces are empty, treat as "no coverage" not "fetch failed"
+        if not data["rec_counts"] and not data["price_targets"]:
+            return None
+        return data
+    except Exception:
+        return None

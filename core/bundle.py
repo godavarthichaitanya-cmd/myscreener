@@ -29,7 +29,7 @@ from data.fetch import (
     fetch_price_history, get_current_price, fetch_fundamentals,
     fetch_interest_coverage, fetch_roce, fetch_margin_trend,
     fetch_volume_confirmation, fetch_relative_strength, fetch_piotroski_score,
-    fetch_eps_cagr,
+    fetch_eps_cagr, fetch_analyst_consensus
 )
 from data.indicators import (
     calculate_ema, calculate_rsi, calculate_macd, get_golden_cross,
@@ -114,5 +114,6 @@ def fetch_stock_bundle(symbol: str) -> dict:
         "atr": atr_val,
         "atr_pct": atr_pct,
         "eps_cagr_3yr_auto": eps_cagr_3yr_auto,
+        "analyst_consensus": fetch_analyst_consensus(symbol),
         "price_history": df,  # kept for the chart — see ui/single_stock.py
     }

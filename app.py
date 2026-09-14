@@ -4,19 +4,23 @@ Alerts, Signals, Short Term View, and Reference are wired up so far;
 Mutual Funds comes back in a later step once this core pipeline is
 confirmed working end to end.
 
-NAVIGATION NOTE (updated again): st.radio styled to look like tabs was
-functional but visually still read as a radio button, and the first
-streamlit-option-menu pass didn't span the window width or sit flush
-with the title above it. This pass: the nav bar container is full-width
-with a border/rounded card so it reads as one component, each pill uses
-flex-grow so items spread evenly across that full width instead of
-hugging their own text, and the title above it uses tightened custom
-CSS spacing instead of st.title's default margins, so title + nav read
-as one aligned header block instead of two floating pieces.
+NAVIGATION NOTE: back on streamlit-option-menu (the plain-HTML/query-
+param version didn't land well). Tightened as far as this approach
+technically allows: streamlit-option-menu renders inside an iframe —
+a genuinely separate embedded document — and Streamlit wraps every
+element (including that iframe) in its own container that carries a
+default top/bottom margin. Targeting the iframe's own CSS (the
+previous pass) doesn't touch that outer wrapper margin. This pass
+targets the wrapper itself via `div.element-container:has(iframe)`,
+which pulls the whole component block up/together instead.
 
-Batch's "⚖️ Go to Compare" button still works via the same nav_target
-handoff as before — see the manual_select block below, unchanged in
-behavior from the last pass.
+Caveat: :has() is a modern CSS selector (Chrome/Edge 105+, Safari 15.4+,
+Firefox 121+) — on an older browser this rule is silently ignored and
+you'd see the previous (slightly larger) gap again, not a broken page.
+
+Batch's "⚖️ Go to Compare" button still uses the same nav_target
+handoff as before — see the manual_select block below, unchanged from
+the last option_menu pass.
 """
 
 import streamlit as st
@@ -35,21 +39,18 @@ from ui.short_term_view import render_short_term_view_tab
 st.set_page_config(page_title="My Screener", layout="wide", page_icon="📊")
 inject_custom_css()
 
-# --- Header spacing/alignment fixes local to this file. If ui/styles.py
-# already centralizes CSS elsewhere, move this block there later — kept
-# here for now so it's obvious exactly what changed for this pass. ---
 st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 1.5rem !important;
+        padding-top: 1.25rem !important;
         padding-bottom: 1rem !important;
     }
     .app-header {
         display: flex;
         align-items: center;
         gap: 10px;
-        margin-bottom: 10px;
+        margin-bottom: 0px;   /* was 10px — the wrapper rule below now owns the spacing */
         padding-left: 2px;
     }
     .app-header .logo {
@@ -63,11 +64,13 @@ st.markdown(
         letter-spacing: -0.4px;
         line-height: 1;
     }
-    /* streamlit-option-menu renders inside an iframe-free component
-       container — this targets the wrapper div Streamlit gives it so
-       the nav bar sits flush under the header with no stray gap. */
-    div[data-testid="stHorizontalBlock"] iframe {
-        margin-top: -4px;
+    /* The actual fix: target the wrapper Streamlit puts around the
+       option_menu iframe (not the iframe itself) and pull its default
+       top margin up so it sits close to the header above. Modern
+       browsers only — see NAVIGATION NOTE. */
+    div.element-container:has(> iframe) {
+        margin-top: -18px !important;
+        margin-bottom: -6px !important;
     }
     </style>
     """,
@@ -105,16 +108,14 @@ active_page = option_menu(
             "border": "1px solid #2d2d44",
             "border-radius": "10px",
             "width": "100%",
+            "box-shadow": "0 4px 16px rgba(0,0,0,0.25)",
         },
         "icon": {"color": "#93b4ff", "font-size": "13px"},
         "nav-link": {
             "font-size": "13px",
             "font-weight": "500",
             "text-align": "center",
-            "flex-grow": "1",          # <- the fix: every pill claims equal
-                                        #    width, so the bar always fills
-                                        #    the full container regardless
-                                        #    of window size.
+            "flex-grow": "1",
             "margin": "0px 3px",
             "padding": "9px 6px",
             "border-radius": "7px",
