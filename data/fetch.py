@@ -44,13 +44,17 @@ def get_current_price(symbol: str) -> float:
     """
     Latest close price for a symbol — used everywhere the app needs "the
     current price" (hero banner, GTT distance, PE display, portfolio P&L).
+    Uses a 5-day window rather than "1d" — yfinance's 1-day bar is flaky
+    for many NSE tickers (empty results depending on time of day, market
+    holidays, or Yahoo's intraday quirks), even for actively-traded,
+    non-delisted stocks. A wider window just needs the most recent close.
     """
     ticker = f"{symbol.upper()}.NS"
     stock = yf.Ticker(ticker)
-    todays_data = stock.history(period="1d")
-    if todays_data.empty:
+    recent_data = stock.history(period="5d")
+    if recent_data.empty:
         raise ValueError(f"Symbol '{symbol.upper()}' not found on NSE. Check the spelling.")
-    return round(todays_data["Close"].iloc[-1], 2)
+    return round(recent_data["Close"].iloc[-1], 2)
 
 
 @st.cache_data(ttl=3600)

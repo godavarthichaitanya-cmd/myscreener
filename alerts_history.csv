@@ -153,3 +153,25 @@ timestamp,symbol,alert_label,tone
 2026-09-10T20:48:50,ATULAUTO,RSI oversold (21.18),bullish
 2026-09-10T20:48:50,SETFNIF50,RSI oversold (15.53),bullish
 2026-09-11T16:03:18,EMMVEE,Volume spike 2.07x avg — Buying,bullish
+2026-09-14T16:39:27,ASIANPAINT,RSI oversold (24.37),bullish
+2026-09-14T16:39:27,HDFCBANK,Fresh bearish MACD crossover,bearish
+2026-09-14T16:39:27,HUDCO,RSI oversold (17.71),bullish
+2026-09-14T16:39:27,IRCON,RSI oversold (14.86),bullish
+2026-09-14T16:39:27,IRFC,RSI oversold (15.38),bullish
+2026-09-14T16:39:27,LATENTVIEW,RSI oversold (25.41),bullish
+2026-09-14T16:39:27,ONGC,Volume spike 2.4x avg — Selling,bearish
+2026-09-14T16:39:27,RVNL,RSI oversold (24.09),bullish
+2026-09-14T16:39:27,SBIN,Fresh bearish 200EMA crossover,bearish
+2026-09-14T16:39:27,SETFGOLD,RSI oversold (27.77),bullish
+2026-09-14T16:39:27,SUZLON,RSI oversold (26.78),bullish
+2026-09-14T16:39:27,SUZLON,Fresh bearish MACD crossover,bearish
+2026-09-14T16:39:27,TATACONSUM,RSI oversold (12.72),bullish
+2026-09-14T16:39:27,TMCV,RSI oversold (29.02),bullish
+2026-09-14T16:39:42,CIPLA,Volume spike 2.3x avg — Selling,bearish
+2026-09-14T16:39:54,ABSLAMC,RSI overbought (72.11),bearish
+2026-09-14T16:39:54,ABSLAMC,Volume spike 2.92x avg — Buying,bullish
+2026-09-14T16:39:58,ATULAUTO,RSI oversold (22.28),bullish
+2026-09-14T16:40:02,NATIONALUM,RSI oversold (26.02),bullish
+2026-09-14T16:40:13,SETFNIF50,RSI oversold (13.75),bullish
+2026-09-14T16:40:34,CASTROLIND,Fresh bearish MACD crossover,bearish
+2026-09-14T16:40:34,EMMVEE,Volume spike 2.07x avg — Buying,bullish
