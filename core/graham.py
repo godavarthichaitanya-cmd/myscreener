@@ -62,3 +62,13 @@ def compute_graham_fair_value(current_price: float, pe: float, manual_eps_cagr_5
         "growth_used": round(growth, 2),
         "growth_source": source,
     }
+
+def get_fair_value_deviation(current_price, fair_value):
+    """
+    Returns % deviation of CMP from Graham Fair Value.
+    Positive = trading above fair value, negative = below.
+    """
+    if fair_value is None or fair_value <= 0 or current_price is None:
+        return None
+    pct = ((current_price - fair_value) / fair_value) * 100
+    return round(pct, 1)

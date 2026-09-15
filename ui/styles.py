@@ -253,6 +253,43 @@ def inject_custom_css():
         .cat-card.street { border-top-color: #22d3ee; }
         .cat-title.street { color: #22d3ee; }
 
+        .fv-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            border-radius: 10px;
+            margin-top: 10px;
+            font-size: 0.92rem;
+            font-weight: 500;
+            backdrop-filter: blur(8px);
+        }
+        .fv-below {
+            background: rgba(34, 197, 94, 0.10);
+            border: 1px solid rgba(34, 197, 94, 0.35);
+            color: #4ade80;
+            box-shadow: 0 0 14px rgba(34, 197, 94, 0.12);
+        }
+        .fv-above {
+            background: rgba(248, 113, 113, 0.10);
+            border: 1px solid rgba(248, 113, 113, 0.35);
+            color: #f87171;
+            box-shadow: 0 0 14px rgba(248, 113, 113, 0.12);
+        }
+        .fv-pct {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+        .fv-suggestion {
+            margin-top: 8px;
+            padding: 10px 16px;
+            border-radius: 10px;
+            background: rgba(168, 85, 247, 0.08);
+            border: 1px solid rgba(168, 85, 247, 0.3);
+            color: #d8b4fe;
+            font-size: 0.88rem;
+        }
+
         .warning-banner {
             background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.3);
             border-radius: 10px; padding: 9px 14px; margin: 7px 0; font-size: 12.5px; color: #fbbf24;

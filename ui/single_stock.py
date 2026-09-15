@@ -49,8 +49,8 @@ import plotly.graph_objects as go
 from core.cached_bundle import fetch_stock_bundle_cached as fetch_stock_bundle
 from core.checks import build_checks, score_checks
 from core.verdict import build_verdict, build_sampat_verdict
-from core.graham import compute_graham_fair_value
-from core.gtt import get_gtt_distance, suggest_partial_entry
+from core.graham import compute_graham_fair_value, get_fair_value_deviation
+from core.gtt import get_gtt_distance, suggest_partial_entry, suggest_fair_value_gtt, FAIR_VALUE_GTT_THRESHOLD
 from core.suggestions import get_peer_suggestions
 from core.diff import diff_checks
 from core.short_term_engine import evaluate_short_term
@@ -304,6 +304,48 @@ def render_valuation_quality_tab(d, fund, saved):
             gc2.metric("Margin", f"{graham['margin_pct']:+.1f}%")
             gc3.metric("Growth used", f"{graham['growth_used']}%")
             st.caption(f"Source: {graham['growth_source']}. Conservative estimate — quality compounders often trade above this. Context only, not a pass/fail gate.")
+
+        deviation = get_fair_value_deviation(d["current_price"], graham["fair_value"])
+
+        if deviation is not None:
+            if deviation > 0:
+                st.markdown(
+                    f'<div class="fv-badge fv-above">📈 <span class="fv-pct">{deviation}%</span> above fair value (₹{graham["fair_value"]})</div>',
+                    unsafe_allow_html=True
+                )
+            else:
+                st.markdown(
+                    f'<div class="fv-badge fv-below">📉 <span class="fv-pct">{abs(deviation)}%</span> below fair value (₹{graham["fair_value"]})</div>',
+                    unsafe_allow_html=True
+                )
+
+            suggestion = suggest_fair_value_gtt(d["current_price"], graham["fair_value"], deviation)
+
+            if suggestion and suggestion["already_below"]:
+                st.markdown(
+                    '<div class="fv-suggestion">🟢 Already trading at or below fair value — good entry zone.</div>',
+                    unsafe_allow_html=True
+                )
+            elif deviation > 0:
+                # Above fair value — whether or not it clears the "suggested" threshold,
+                # always offer a manual GTT at fair value
+                if suggestion:
+                    st.markdown(
+                        f'<div class="fv-suggestion">💡 Suggested GTT: <strong>₹{suggestion["suggested_trigger"]}</strong> — {suggestion["reasoning"]}</div>',
+                        unsafe_allow_html=True
+                    )
+                    trigger_price = suggestion["suggested_trigger"]
+                else:
+                    st.markdown(
+                        f'<div class="fv-suggestion">₹{graham["fair_value"]} would be a GTT at fair value (only {deviation}% away, below the {FAIR_VALUE_GTT_THRESHOLD}% suggestion threshold).</div>',
+                        unsafe_allow_html=True
+                    )
+                    trigger_price = graham["fair_value"]
+
+                if st.button("+ Add to GTT levels", key=f"add_fv_gtt_{d['symbol']}"):
+                    add_gtt_level(d["symbol"], trigger_price)
+                    st.success(f"Added ₹{trigger_price} as a GTT level for {d['symbol']}")
+                    st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
     with gr2:

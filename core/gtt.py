@@ -96,3 +96,31 @@ def suggest_partial_entry(cmp, gtt_level, budget, target_qty, held_qty, fund_pct
         "reason": reason,
         "stance": stance,
     }
+
+FAIR_VALUE_GTT_THRESHOLD = 10.0   # % above fair value before we suggest a GTT
+FAIR_VALUE_GTT_BUFFER = 0.0       # % buffer added to fair value for the trigger; tune later
+
+def suggest_fair_value_gtt(cmp, fair_value, deviation_pct):
+    """
+    Suggests a GTT trigger based on Graham Fair Value, if CMP is
+    meaningfully above fair value. Returns None if not applicable.
+    """
+    if fair_value is None or deviation_pct is None:
+        return None
+
+    if deviation_pct <= 0:
+        return {
+            "already_below": True,
+            "suggested_trigger": None,
+            "reasoning": "Already trading at or below fair value"
+        }
+
+    if deviation_pct < FAIR_VALUE_GTT_THRESHOLD:
+        return None  # not far enough above fair value to bother suggesting
+
+    trigger = round(fair_value * (1 + FAIR_VALUE_GTT_BUFFER / 100), 2)
+    return {
+        "already_below": False,
+        "suggested_trigger": trigger,
+        "reasoning": f"CMP is {deviation_pct}% above fair value (₹{fair_value})"
+    }
