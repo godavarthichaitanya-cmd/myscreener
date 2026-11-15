@@ -35,6 +35,7 @@ from ui.alerts import render_alerts_tab
 from ui.signals import render_signals_tab
 from ui.reference import render_reference_tab
 from ui.short_term_view import render_short_term_view_tab
+from ui.momentum_scan import render_momentum_scan
 
 st.set_page_config(page_title="My Screener", layout="wide", page_icon="📊")
 inject_custom_css()
@@ -145,5 +146,6 @@ elif active_page == "Signals":
     render_signals_tab()
 elif active_page == "Short Term View":
     render_short_term_view_tab()
+    render_momentum_scan()
 elif active_page == "Reference":
     render_reference_tab()

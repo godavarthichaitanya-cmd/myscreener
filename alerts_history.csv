@@ -175,3 +175,4 @@ timestamp,symbol,alert_label,tone
 2026-09-14T16:40:13,SETFNIF50,RSI oversold (13.75),bullish
 2026-09-14T16:40:34,CASTROLIND,Fresh bearish MACD crossover,bearish
 2026-09-14T16:40:34,EMMVEE,Volume spike 2.07x avg — Buying,bullish
+2026-11-15T18:46:36,EMMVEE,RSI overbought (75.11),bearish
