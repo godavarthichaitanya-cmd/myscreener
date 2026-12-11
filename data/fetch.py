@@ -571,3 +571,49 @@ def fetch_analyst_consensus(symbol: str) -> dict | None:
         return data
     except Exception:
         return None
+        
+@st.cache_data(ttl=3600)
+def _fetch_quarterly_growth_raw(symbol: str):
+    """
+    Latest quarter vs the same quarter a year earlier (YoY) for revenue and
+    net profit. Needs 5 quarterly columns (latest + the one 4 quarters back).
+    Returns None when that history isn't available — a legitimate result.
+    Profit growth off a loss-making base isn't a meaningful percentage, so
+    a loss -> profit swing is flagged as `turnaround` instead.
+    """
+    stock = yf.Ticker(f"{symbol.upper()}.NS")
+    q = stock.quarterly_income_stmt
+    if q is None or q.empty:
+        return None
+    q = q.sort_index(axis=1, ascending=False)  # newest quarter first
+
+    def get_row(names):
+        for n in names:
+            if n in q.index:
+                return q.loc[n]
+        return None
+
+    revenue = get_row(["Total Revenue", "Operating Revenue"])
+    profit = get_row(["Net Income", "Net Income Common Stockholders"])
+    if revenue is None or profit is None or len(revenue) < 5 or len(profit) < 5:
+        return None
+
+    rev_now, rev_prev = revenue.iloc[0], revenue.iloc[4]
+    pat_now, pat_prev = profit.iloc[0], profit.iloc[4]
+    if any(pd.isna(x) for x in (rev_now, rev_prev, pat_now, pat_prev)) or rev_prev <= 0:
+        return None
+
+    return {
+        "quarter": q.columns[0].strftime("%b %Y"),
+        "revenue_yoy": round(float((rev_now / rev_prev - 1) * 100), 2),
+        "profit_yoy": round(float((pat_now / pat_prev - 1) * 100), 2) if pat_prev > 0 else None,
+        "turnaround": bool(pat_prev <= 0 < pat_now),
+    }
+
+
+def fetch_quarterly_growth(symbol: str):
+    """Uncached wrapper — see module docstring for the cache-poisoning fix pattern."""
+    try:
+        return _fetch_quarterly_growth_raw(symbol)
+    except Exception:
+        return None

@@ -29,7 +29,7 @@ from data.fetch import (
     fetch_price_history, get_current_price, fetch_fundamentals,
     fetch_interest_coverage, fetch_roce, fetch_margin_trend,
     fetch_volume_confirmation, fetch_relative_strength, fetch_piotroski_score,
-    fetch_eps_cagr, fetch_analyst_consensus
+    fetch_eps_cagr, fetch_analyst_consensus, fetch_quarterly_growth
 )
 from data.indicators import (
     calculate_ema, calculate_rsi, calculate_macd, get_golden_cross,
@@ -39,6 +39,7 @@ from data.indicators import (
 RSI_MIN_ROWS = 15
 MACD_MIN_ROWS = 35
 EMA200_MIN_ROWS = 200
+MIN_TRADED_VALUE_CR = 5  # avg daily traded value (₹ crore) below which a liquidity warning shows
 
 
 def fetch_stock_bundle(symbol: str) -> dict:
@@ -92,6 +93,20 @@ def fetch_stock_bundle(symbol: str) -> dict:
             f"and possibly RSI/MACD are unavailable or excluded from scoring "
             f"until more history builds up."
         )
+        
+    # ---- Liquidity: 20-day average daily traded value, in ₹ crore ----
+    avg_traded_value_cr = None
+    if rows >= 20:
+        tv = (df["Close"] * df["Volume"]).iloc[-20:].mean()
+        if tv == tv:  # NaN-safe
+            avg_traded_value_cr = round(float(tv) / 1e7, 2)
+
+    liquidity_warning = None
+    if avg_traded_value_cr is not None and avg_traded_value_cr < MIN_TRADED_VALUE_CR:
+        liquidity_warning = (
+            f"⚠️ Thin liquidity — avg daily traded value is ₹{avg_traded_value_cr} Cr "
+            f"(under ₹{MIN_TRADED_VALUE_CR} Cr). Size positions carefully; exits may be slow."
+        )
 
     return {
         "symbol": symbol.upper(),
@@ -116,4 +131,7 @@ def fetch_stock_bundle(symbol: str) -> dict:
         "eps_cagr_3yr_auto": eps_cagr_3yr_auto,
         "analyst_consensus": fetch_analyst_consensus(symbol),
         "price_history": df,  # kept for the chart — see ui/single_stock.py
+        "quarterly_growth": fetch_quarterly_growth(symbol),
+        "avg_traded_value_cr": avg_traded_value_cr,
+        "liquidity_warning": liquidity_warning,
     }

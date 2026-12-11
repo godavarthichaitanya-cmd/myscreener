@@ -34,6 +34,7 @@ CHANGES IN THIS VERSION (vs. the first draft):
 # to None rather than shown as a misleading pass/fail. Tune this if you find
 # it's too aggressive/conservative once you've run it against a few stocks.
 PEG_GROWTH_SUPPRESS_THRESHOLD = 50
+PROMOTER_DROP_TOLERANCE_PTS = 1.0  # a promoter holding fall bigger than this (percentage points) QoQ fails
 
 
 def build_checks(
@@ -52,6 +53,8 @@ def build_checks(
     is_bank=False,                # bool — from config.sectors.is_bank_or_nbfc(symbol)
     piotroski=None,                # dict or None, from data.fetch.fetch_piotroski_score()
     golden_cross=None,              # bool or None, from data.indicators.get_golden_cross()
+    quarterly_growth=None,    # dict or None, from data.fetch.fetch_quarterly_growth()
+    promoter_change=None,     # dict or None, from storage.holding_changes.load_holding_change()
 ):
     """
     Builds the full list of (label, result) tuples for one stock, where
@@ -110,6 +113,18 @@ def build_checks(
     # Piotroski F-Score: 9-point balance-sheet/earnings-quality checklist.
     checks.append(("Piotroski F-Score >= 7", None if piotroski is None else piotroski["score"] >= 7))
 
+    # Latest quarter YoY: catches a recent slowdown that 3-5yr CAGRs hide.
+    # Passes only if revenue AND profit both grew vs the same quarter last year
+    # (a loss -> profit swing counts as profit growth).
+    if quarterly_growth is None:
+        checks.append(("Latest quarter YoY growth positive", None))
+    else:
+        rev_ok = quarterly_growth["revenue_yoy"] > 0
+        profit_ok = quarterly_growth["turnaround"] or (
+            quarterly_growth["profit_yoy"] is not None and quarterly_growth["profit_yoy"] > 0
+        )
+        checks.append(("Latest quarter YoY growth positive", bool(rev_ok and profit_ok)))
+
     # ---- TECHNICALS / ENTRY TIMING ----
     # ema200 / rsi14 / macd_bull can now genuinely be None (insufficient price
     # history) — the caller decides that upstream and passes None through,
@@ -149,6 +164,10 @@ def build_checks(
     if eps_cagr_5yr is not None:
         checks.append(("EPS CAGR above 12%", eps_cagr_5yr > 12))
 
+    if promoter_change is not None:
+        delta = promoter_change["promoter_now"] - promoter_change["promoter_prev"]
+        checks.append(("Promoter holding stable (QoQ)", bool(delta >= -PROMOTER_DROP_TOLERANCE_PTS)))
+        
     return checks
 
 
