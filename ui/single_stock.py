@@ -1,22 +1,15 @@
 """
 ui/single_stock.py — Single Stock page, redesigned as ONE readable report card.
 
-TWO VIEWS (radio under the header):
-  Simple   — the plain-English answer, gauges, four gates, bull/bear, price ladder, inputs
-  Detailed — everything below plus mosaic, full scorecard (with optional plain-English
-             explanations), charts, valuation tools, history, export, alternatives
-
-READING ORDER (top to bottom, nothing hidden behind nested tabs; visuals live in ui/visuals.py):
-  1. Search + Fetch
-  2. Header         — symbol, price, sector, watchlist, warnings, business summary
-  3. Verdict        — combined signal, PP + Sampat scores, red flags, "what changed"
-  4. Scorecard      — EVERY data point, grouped by category, each row showing
-                      Metric | Value | Rule | Result (Pass / Fail / N/A / Context)
-  5. Charts         — price chart + category-strength radar
-  6. Valuation tools— Graham fair value, GTT proximity, Street view
-  7. Deployment advisor (only if a GTT is active)
-  8. Your inputs    — pledge, EPS CAGR, shareholding, notes
-  9. More           — peer alternatives, history, export, bulk manual data
+LAYOUT — short first screen, everything else one click away:
+  Search (collapses after you load a stock)
+  Header: symbol, price, sector, watchlist star
+  Five tabs:
+    📌 Summary        plain-English answer, 3 headline numbers, four gates, top-3 pros/cons
+    💲 Price & entry  price ladder, fair value, GTT levels, deployment advisor
+    📋 All numbers    every metric in collapsible category sections (optional plain-English meanings)
+    📈 Charts         score dials, price chart, category radar, analyst view, Piotroski
+    ✏️ Inputs & more  your inputs + notes, history, export, peer alternatives, bulk data
 
 BEHAVIOUR CHANGES vs the previous version (deliberate):
   - Scoring is LIVE: the verdict computes as soon as you Fetch. There is no
@@ -302,6 +295,27 @@ def render_scorecard(sections, checks, bank_flag, explain=False):
                 table = pd.DataFrame(records, columns=names)
                 st.dataframe(table, use_container_width=True, hide_index=True,
                              height=35 * (len(table) + 1) + 3)
+
+
+def render_scorecard_sections(sections, checks, bank_flag, explain=False, open_all=False):
+    """One collapsible section per category, each titled with its pass count.
+    Closed by default so the page stays short; open any section to see
+    Metric | Value | Rule | Result (and optionally a plain-English meaning)."""
+    check_map = {label: ok for label, ok in checks}
+    for title, rows in sections:
+        scored = [check_map[l] for _, _, _, l in rows if l in check_map and check_map[l] is not None]
+        badge = f"  ·  {sum(1 for x in scored if x)}/{len(scored)} passed" if scored else "  ·  context"
+        with st.expander(f"{title}{badge}", expanded=open_all):
+            records = []
+            for m, v, r, l in rows:
+                rec = [m, v, r, _status_text(l, check_map, bank_flag)]
+                if explain:
+                    rec.append((get_explainer(l) if l else "") or "")
+                records.append(rec)
+            names = ["Metric", "Value", "Rule", "Result"] + (["What it means"] if explain else [])
+            table = pd.DataFrame(records, columns=names)
+            st.dataframe(table, use_container_width=True, hide_index=True,
+                         height=35 * (len(table) + 1) + 3)
 
 
 # ---------------------------------------------------------------------
@@ -685,37 +699,38 @@ def render_single_stock():
     st.subheader("🔍 Single Stock")
 
     # ================= 1. SEARCH + FETCH =================
-    recent = st.session_state.get("recent_symbols", [])
-    if recent:
-        st.caption("Recently viewed — click to reopen")
-        rcols = st.columns(6)
-        for i, rs_sym in enumerate(recent):
-            if rcols[i].button(rs_sym, key=f"recent_{rs_sym}"):
-                if not _load_symbol(rs_sym):
-                    return
+    with st.expander("🔍 Search / switch stock", expanded=("bundle" not in st.session_state)):
+        recent = st.session_state.get("recent_symbols", [])
+        if recent:
+            st.caption("Recently viewed — click to reopen")
+            rcols = st.columns(6)
+            for i, rs_sym in enumerate(recent):
+                if rcols[i].button(rs_sym, key=f"recent_{rs_sym}"):
+                    if not _load_symbol(rs_sym):
+                        return
 
-    last_symbol = load_last_symbol()
-    query = st.text_input("NSE symbol", placeholder="Type a symbol or company name to search...", value=last_symbol or "")
-    matches = search_universe(query) if query else []
+        last_symbol = load_last_symbol()
+        query = st.text_input("NSE symbol", placeholder="Type a symbol or company name to search...", value=last_symbol or "")
+        matches = search_universe(query) if query else []
 
-    symbol = ""
-    if matches:
-        match_lookup = dict(matches)
-        picked_label = st.selectbox(f"{len(matches)} match(es) — pick one", [l for l, _ in matches])
-        symbol = match_lookup.get(picked_label, "")
-    elif query:
-        st.caption("No matches in the known universe — you can still fetch it directly below if you know the exact NSE symbol.")
+        symbol = ""
+        if matches:
+            match_lookup = dict(matches)
+            picked_label = st.selectbox(f"{len(matches)} match(es) — pick one", [l for l, _ in matches])
+            symbol = match_lookup.get(picked_label, "")
+        elif query:
+            st.caption("No matches in the known universe — you can still fetch it directly below if you know the exact NSE symbol.")
 
-    with st.expander("Can't find it? Enter symbol manually"):
-        manual_symbol = st.text_input("NSE symbol (manual override)", placeholder="e.g. a stock not yet in stock_universe.csv").strip().upper()
-    if manual_symbol:
-        symbol = manual_symbol
+        with st.expander("Can't find it? Enter symbol manually"):
+            manual_symbol = st.text_input("NSE symbol (manual override)", placeholder="e.g. a stock not yet in stock_universe.csv").strip().upper()
+        if manual_symbol:
+            symbol = manual_symbol
 
-    fetch_clicked = st.button("Fetch", type="primary")
+        fetch_clicked = st.button("Fetch", type="primary")
 
-    if fetch_clicked and symbol:
-        if not _load_symbol(symbol):
-            return
+        if fetch_clicked and symbol:
+            if not _load_symbol(symbol):
+                return
 
     if "bundle" not in st.session_state:
         st.info(
@@ -752,10 +767,6 @@ def render_single_stock():
             st.write(fund["business_summary"])
             if fund.get("website"):
                 st.caption(fund["website"])
-
-    view = st.radio("View", ["Simple", "Detailed"], horizontal=True, key="view_mode",
-                    help="Simple: the answer and the reasons. Detailed: every number, chart and tool.")
-    detailed = view == "Detailed"
 
     # ================= LIVE SCORING (uses your SAVED manual values) =================
     manual_data = load_manual_data()
@@ -801,85 +812,84 @@ def render_single_stock():
     gtt = get_gtt_distance(sym, price)
     gtt_level = gtt["nearest_gtt"] if gtt else None
 
-    # ================= 3. THE ANSWER =================
+    # ================= 3. COMPUTE THE ANSWER =================
     gates = compute_gates(fund_rate, tech_rate, d.get("avg_traded_value_cr"), price, gtt, graham)
     fails = [label for label, ok in checks if ok is False]
     bl = build_bottom_line(sym, verdict_text, passed, total, pp_pct, gates, fails, graham, price, gtt)
-
-    st.markdown("## 🏁 The answer")
-    render_bottom_line(bl)
-
-    if bl.get("suggest_gtt_price"):
-        if st.button(f"➕ Set a GTT at ₹{bl['suggest_gtt_price']} (fair value)", key=f"quick_gtt_{sym}"):
-            add_gtt_level(sym, bl["suggest_gtt_price"])
-            st.success(f"GTT level ₹{bl['suggest_gtt_price']} added for {sym}.")
-            st.rerun()
-
     n_missing = sum([saved.get("pledge") is None, saved.get("eps_cagr_5yr") is None, hold is None])
-    if n_missing:
-        st.info(f"ℹ️ {n_missing} of 3 personal inputs not entered yet (promoter pledge, EPS CAGR, shareholding). "
-                f"The score uses what's available — add them under **✏️ Your inputs** near the bottom for a fuller picture.")
+    gates_open = sum(1 for _, g, _ in gates if g is True)
 
-    if short_term_eval and short_term_eval.get("decision"):
-        combined = combine_pp_and_short_term(_pp_tier_from_verdict(verdict_text), short_term_eval["decision"])
-        st.markdown(_combined_banner_html(combined), unsafe_allow_html=True)
+    tab_sum, tab_price, tab_nums, tab_charts, tab_inputs = st.tabs(
+        ["📌 Summary", "💲 Price & entry", "📋 All numbers", "📈 Charts", "✏️ Inputs & more"]
+    )
 
-    render_hero_gauges(pp_pct, verdict_text, icon, color, passed, total, sampat)
-    st.markdown(_delta_badge_html(pp_pct, prev_score_pct) + " " + _completeness_badge_html(checks), unsafe_allow_html=True)
+    # ---------------- 📌 SUMMARY ----------------
+    with tab_sum:
+        render_bottom_line(bl)
 
-    st.write("")
-    render_gates(gates)
+        if bl.get("suggest_gtt_price"):
+            if st.button(f"➕ Set a GTT at ₹{bl['suggest_gtt_price']} (fair value)", key=f"quick_gtt_{sym}"):
+                add_gtt_level(sym, bl["suggest_gtt_price"])
+                st.success(f"GTT level ₹{bl['suggest_gtt_price']} added for {sym}.")
+                st.rerun()
 
-    st.write("")
-    render_bull_bear(sections, checks)
+        m1, m2, m3 = st.columns(3)
+        m1.metric("PP score", f"{pp_pct}%",
+                  delta=(f"{pp_pct - prev_score_pct:+d}% vs last log" if prev_score_pct is not None else None))
+        m2.metric("Sampat score", f"{sampat['pct']}%")
+        m3.metric("Gates open", f"{gates_open} / 4")
 
-    past_rejection = get_last_rejection(sym)
-    if past_rejection:
-        days_ago = days_since_rejection(sym)
-        when = "today" if days_ago == 0 else f"{days_ago}d ago"
-        if has_improved(sym, pp_pct, verdict_text):
-            st.markdown(f'<div class="warning-banner" style="background:rgba(74,222,128,0.1); border-color:rgba(74,222,128,0.3); color:#4ade80;">📈 Worth a second look — rejected {when} at {past_rejection["score_pct"]}%, now {pp_pct}%.</div>', unsafe_allow_html=True)
-        else:
-            st.markdown(f'<div class="warning-banner">🚫 Rejected {when} (score {past_rejection["score_pct"]}%) — still {pp_pct}% today, no meaningful change.</div>', unsafe_allow_html=True)
+        render_gates(gates)
+        st.write("")
+        render_bull_bear(sections, checks, limit=3)
 
-    lc1, lc2 = st.columns([1, 3])
-    with lc1:
-        if st.button("💾 Log this evaluation", key=f"log_eval_{sym}"):
-            log_evaluation(sym, passed, total, price, verdict_text, checks=checks)
-            st.success("Logged to history.")
-    with lc2:
-        st.caption("Scores update live. Logging just saves a snapshot so you can track changes over time.")
+        notes = []
+        if n_missing:
+            notes.append(f"ℹ️ {n_missing} of 3 personal inputs not entered yet — add them in the ✏️ Inputs & more tab for a fuller score.")
+        past_rejection = get_last_rejection(sym)
+        if past_rejection:
+            days_ago = days_since_rejection(sym)
+            when = "today" if days_ago == 0 else f"{days_ago}d ago"
+            if has_improved(sym, pp_pct, verdict_text):
+                notes.append(f"📈 Worth a second look — rejected {when} at {past_rejection['score_pct']}%, now {pp_pct}%.")
+            else:
+                notes.append(f"🚫 Rejected {when} (score {past_rejection['score_pct']}%) — still {pp_pct}% today.")
+        for n in notes:
+            st.caption(n)
 
-    # ================= 4. PRICE LADDER (both views) =================
-    st.markdown("## 🪜 Where the price sits")
-    render_price_ladder(d, graham, gtt)
+    # ---------------- 💲 PRICE & ENTRY ----------------
+    with tab_price:
+        render_price_ladder(d, graham, gtt)
 
-    # ================= 5. DEPLOYMENT ADVISOR (both views, if a GTT is active) =================
-    render_deployment_advisor(sym, price, gtt_level, fund_rate, tech_rate)
+        if short_term_eval and short_term_eval.get("decision"):
+            combined = combine_pp_and_short_term(_pp_tier_from_verdict(verdict_text), short_term_eval["decision"])
+            st.markdown(_combined_banner_html(combined), unsafe_allow_html=True)
 
-    # ================= 6. DETAILED-ONLY ANALYSIS =================
-    if detailed:
-        st.markdown("## 🔬 Detailed analysis")
+        pc1, pc2 = st.columns(2)
+        with pc1:
+            render_graham_card(d, graham)
+        with pc2:
+            render_gtt_card(d)
 
-        render_red_flags(checks)
-        with st.expander("🔄 What changed since the last logged check"):
-            render_check_changes(check_changes, has_prev_checks)
-        with st.expander("🧮 Pass / fail board (PP and Sampat)"):
-            b1, b2 = st.columns(2)
-            with b1:
-                render_departures_board("PP FRAMEWORK", checks)
-            with b2:
-                render_departures_board("SAMPAT MODE", sampat["checks"])
+        render_deployment_advisor(sym, price, gtt_level, fund_rate, tech_rate)
+        if gtt_level is None:
+            st.caption("Set a GTT level above to unlock the Deployment Advisor.")
 
-        st.markdown("### 🧩 Check mosaic")
-        render_check_mosaic(sections, checks, bank_flag)
+    # ---------------- 📋 ALL NUMBERS ----------------
+    with tab_nums:
+        st.caption("Every data point, grouped. Sections are collapsed — open the ones you care about. ℹ️ rows are context only and don't affect the score.")
+        oc1, oc2 = st.columns(2)
+        explain = oc1.checkbox("Explain each metric in plain English", key="explain_metrics")
+        open_all = oc2.checkbox("Open all sections", key="open_all_sections")
+        render_scorecard_sections(sections, checks, bank_flag, explain=explain, open_all=open_all)
+        with st.expander("🧮 Sampat strict-mode checks"):
+            render_departures_board("SAMPAT MODE", sampat["checks"])
 
-        st.markdown("### 📋 Full scorecard")
-        explain = st.checkbox("Explain every metric in plain English", key="explain_metrics")
-        st.caption("Value, rule and result for every data point. ℹ️ rows are context only and don't affect the score.")
-        render_scorecard(sections, checks, bank_flag, explain=explain)
-
-        st.markdown("### 📉 Charts")
+    # ---------------- 📈 CHARTS ----------------
+    with tab_charts:
+        render_hero_gauges(pp_pct, verdict_text, icon, color, passed, total, sampat)
+        st.markdown(_delta_badge_html(pp_pct, prev_score_pct) + " " + _completeness_badge_html(checks), unsafe_allow_html=True)
+        st.write("")
         ch1, ch2 = st.columns([3, 2])
         with ch1:
             st.caption("Price with 20 / 50 / 200 EMA")
@@ -887,24 +897,15 @@ def render_single_stock():
         with ch2:
             st.caption("Category strength (% of scored checks passed)")
             render_category_radar(checks)
-
-        st.markdown("### 🎯 Valuation tools")
-        g1, g2, g3 = st.columns(3)
-        with g1:
-            render_graham_card(d, graham)
-        with g2:
-            render_gtt_card(d)
-        with g3:
-            render_street_card(d)
+        render_street_card(d)
         with st.expander("🧪 Piotroski F-Score breakdown"):
             render_piotroski_breakdown(d)
 
-    # ================= 7. YOUR INPUTS (both views) =================
-    st.markdown("## ✏️ Your inputs")
-    needs_input = n_missing > 0
-    with st.expander("Promoter pledge, EPS CAGR, shareholding, notes" + ("  — some not entered yet" if needs_input else ""),
-                     expanded=needs_input):
-        st.caption("Checks that depend on these are skipped until you save a value; then the score updates immediately.")
+    # ---------------- ✏️ INPUTS & MORE ----------------
+    with tab_inputs:
+        st.markdown("### Your inputs")
+        if n_missing:
+            st.info("Checks that depend on these are skipped until you save a value. The score updates immediately after saving.")
 
         mc1, mc2, mc3 = st.columns([1, 1, 1])
         pledge_in = mc1.number_input("Promoter pledge %", min_value=0.0, max_value=100.0,
@@ -937,12 +938,35 @@ def render_single_stock():
             save_note(sym, note_text)
             st.success("Note saved.")
 
-    # ================= 8. MORE (detailed only) =================
-    if detailed:
-        st.markdown("## 🧰 More")
-        tab_alt, tab_hist, tab_export, tab_bulk = st.tabs(["Alternatives", "History", "Export", "Bulk manual data"])
+        st.divider()
 
-        with tab_alt:
+        with st.expander("🕑 History & changes"):
+            if st.button("💾 Log this evaluation", key=f"log_eval_{sym}"):
+                log_evaluation(sym, passed, total, price, verdict_text, checks=checks)
+                st.success("Logged to history.")
+            st.caption("Scores update live. Logging saves a snapshot so you can track changes over time.")
+            render_check_changes(check_changes, has_prev_checks)
+            hist = load_history(sym)
+            if hist.empty:
+                st.caption("No history yet.")
+            else:
+                render_score_trend_chart(hist)
+                st.dataframe(hist.drop(columns=["checks"], errors="ignore")[::-1],
+                             use_container_width=True, hide_index=True)
+
+        with st.expander("📤 Export"):
+            summary_text = build_copy_summary(sym, price, ev)
+            st.code(summary_text, language=None)
+            st.caption("Hover the block above and click the copy icon in its top-right corner.")
+            exp1, exp2 = st.columns(2)
+            with exp1:
+                st.download_button("⬇️ Export CSV", data=build_csv_bytes(sym, price, ev),
+                                   file_name=f"{sym}_evaluation.csv", mime="text/csv")
+            with exp2:
+                st.download_button("⬇️ Export PDF", data=build_pdf_bytes(sym, price, ev),
+                                   file_name=f"{sym}_evaluation.pdf", mime="application/pdf")
+
+        with st.expander("🔎 Peer alternatives"):
             if not verdict_text.startswith("Avoid"):
                 st.caption("Peer alternatives are only suggested when the PP verdict is Avoid.")
             else:
@@ -978,26 +1002,5 @@ def render_single_stock():
                                 unsafe_allow_html=True,
                             )
 
-        with tab_hist:
-            hist = load_history(sym)
-            if hist.empty:
-                st.caption("No history yet — click “Log this evaluation” above to record the first entry.")
-            else:
-                render_score_trend_chart(hist)
-                display_hist = hist.drop(columns=["checks"], errors="ignore")
-                st.dataframe(display_hist[::-1], use_container_width=True, hide_index=True)
-
-        with tab_export:
-            summary_text = build_copy_summary(sym, price, ev)
-            st.code(summary_text, language=None)
-            st.caption("Hover the block above and click the copy icon in the top-right corner.")
-            exp1, exp2 = st.columns(2)
-            with exp1:
-                st.download_button("⬇️ Export CSV", data=build_csv_bytes(sym, price, ev),
-                                   file_name=f"{sym}_evaluation.csv", mime="text/csv")
-            with exp2:
-                st.download_button("⬇️ Export PDF", data=build_pdf_bytes(sym, price, ev),
-                                   file_name=f"{sym}_evaluation.pdf", mime="application/pdf")
-
-        with tab_bulk:
+        with st.expander("📥 Bulk manual data (all symbols)"):
             render_bulk_manual_data()
