@@ -24,37 +24,28 @@ import streamlit as st
 
 @st.cache_data(ttl=3600)
 def fetch_price_history(symbol: str, period: str = "1y") -> pd.DataFrame:
-    """
-    Pulls daily OHLCV price history for a stock from yfinance (NSE, via the
-    .NS suffix). This is the base dataset that EMA/RSI/MACD/Golden Cross
-    and the price chart are all computed from. Raises ValueError on an
-    unrecognized symbol so callers can show a clear "not found" message
-    instead of a confusing downstream crash.
-    """
     ticker = f"{symbol.upper()}.NS"
     stock = yf.Ticker(ticker)
     df = stock.history(period=period)
-    if df.empty:
+    if df.empty or "Close" not in df:
         raise ValueError(f"Symbol '{symbol.upper()}' not found on NSE. Check the spelling.")
+    df = df.dropna(subset=["Close"])   # drop incomplete bars (NaN close)
+    if df.empty:
+        raise ValueError(f"No valid price data for '{symbol.upper()}' right now. Try again shortly.")
     return df
 
 
 @st.cache_data(ttl=3600)
 def get_current_price(symbol: str) -> float:
-    """
-    Latest close price for a symbol — used everywhere the app needs "the
-    current price" (hero banner, GTT distance, PE display, portfolio P&L).
-    Uses a 5-day window rather than "1d" — yfinance's 1-day bar is flaky
-    for many NSE tickers (empty results depending on time of day, market
-    holidays, or Yahoo's intraday quirks), even for actively-traded,
-    non-delisted stocks. A wider window just needs the most recent close.
-    """
     ticker = f"{symbol.upper()}.NS"
     stock = yf.Ticker(ticker)
     recent_data = stock.history(period="5d")
-    if recent_data.empty:
+    if recent_data.empty or "Close" not in recent_data:
         raise ValueError(f"Symbol '{symbol.upper()}' not found on NSE. Check the spelling.")
-    return round(recent_data["Close"].iloc[-1], 2)
+    closes = recent_data["Close"].dropna()   # skip a NaN latest bar
+    if closes.empty:
+        raise ValueError(f"No valid price for '{symbol.upper()}' right now. Try again shortly.")
+    return round(float(closes.iloc[-1]), 2)
 
 
 @st.cache_data(ttl=3600)

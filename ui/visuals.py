@@ -44,12 +44,12 @@ def _norm_rate(x):
 # 1. Hero gauges
 # ---------------------------------------------------------------------
 
-def _gauge(value, title, key):
+def _gauge(value, title, key, compact=False):
     fig = go.Figure(go.Indicator(
         mode="gauge+number",
         value=value,
-        number={"suffix": "%", "font": {"size": 38, "color": "#f8f9fc"}},
-        title={"text": title, "font": {"size": 13, "color": "#9ca3af"}},
+        number={"suffix": "%", "font": {"size": 28 if compact else 38, "color": "#f8f9fc"}},
+        title={"text": title, "font": {"size": 11 if compact else 13, "color": "#9ca3af"}},
         gauge={
             "axis": {"range": [0, 100], "tickcolor": "#6e7284", "tickfont": {"size": 9}},
             "bar": {"color": _pct_color(value), "thickness": 0.28},
@@ -63,7 +63,8 @@ def _gauge(value, title, key):
             "threshold": {"line": {"color": "#f8f9fc", "width": 2}, "thickness": 0.8, "value": 75},
         },
     ))
-    fig.update_layout(height=215, margin=dict(l=25, r=25, t=45, b=5),
+    fig.update_layout(height=165 if compact else 215,
+                      margin=dict(l=15 if compact else 25, r=15 if compact else 25, t=40 if compact else 45, b=5),
                       paper_bgcolor="rgba(0,0,0,0)", font=dict(color="#c4c8d6"))
     st.plotly_chart(fig, use_container_width=True, key=key)
 
@@ -385,3 +386,143 @@ def render_bottom_line(bl):
         f'{steps_html}</div>',
         unsafe_allow_html=True,
     )
+
+
+# ---------------------------------------------------------------------
+# 7. Single gauge, KPI chips, portfolio fit  (modern single-page layout)
+# ---------------------------------------------------------------------
+
+def render_gauge(value, title, key, compact=False):
+    """Public wrapper so the page can place a gauge on its own."""
+    _gauge(value, title, key, compact=compact)
+
+
+_KPI_ROWS = [
+    ("PE under 25x", "P/E"),
+    ("ROE above 15%", "ROE"),
+    ("ROCE above 15%", "ROCE"),
+    ("D/E under 0.5x", "Debt / Equity"),
+    ("Revenue growth above 10%", "Revenue growth"),
+    ("Latest quarter YoY growth positive", "Latest quarter"),
+    ("FCF positive", "Free cash flow"),
+    ("Piotroski F-Score >= 7", "F-Score"),
+    ("Price above 200 EMA", "vs 200 EMA"),
+    ("RSI in 40-60 zone", "RSI"),
+]
+_MISSING = object()
+
+
+def render_kpi_strip(sections, checks, bank_flag=False):
+    """One colour-coded chip per headline metric: green = pass, red = fail, grey = n/a."""
+    lookup = {}
+    for _title, rows in sections:
+        for metric, value, rule, label in rows:
+            if label:
+                lookup[label] = (metric, value, rule)
+    check_map = {label: ok for label, ok in checks}
+
+    chips = ""
+    for label, short in _KPI_ROWS:
+        ok = check_map.get(label, _MISSING)
+        _metric, value, rule = lookup.get(label, (short, "N/A", ""))
+
+        if label == "Price above 200 EMA":
+            value = "Above" if ok is True else ("Below" if ok is False else "N/A")
+        elif label == "Latest quarter YoY growth positive":
+            value = "Growing" if ok is True else ("Slowing" if ok is False else "N/A")
+
+        if ok is _MISSING:
+            value = "n/a (bank)" if bank_flag else "not entered"
+            bg, border = "rgba(156,163,175,0.07)", GREY
+        elif ok is None:
+            bg, border = "rgba(156,163,175,0.07)", GREY
+        elif ok:
+            bg, border = "rgba(74,222,128,0.12)", GREEN
+        else:
+            bg, border = "rgba(248,113,113,0.12)", RED
+
+        tip = html.escape(f"{short}: {value} · rule: {rule}", quote=True)
+        chips += (
+            f'<div title="{tip}" style="flex:1 1 118px; background:{bg}; border:1px solid {border}; '
+            f'border-radius:10px; padding:8px 10px;">'
+            f'<div style="font-size:10.5px; color:#9ca3af; letter-spacing:0.3px;">{html.escape(short.upper())}</div>'
+            f'<div style="font-size:15px; color:#f8f9fc; font-weight:700; margin-top:2px; white-space:nowrap; '
+            f'overflow:hidden; text-overflow:ellipsis;">{html.escape(str(value))}</div></div>'
+        )
+    st.markdown(f'<div style="display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 6px 0;">{chips}</div>',
+                unsafe_allow_html=True)
+
+
+def render_portfolio_fit(sym, price, sector, gtt):
+    """Holding, V13 queue, GTT (instant) + weight / sector exposure / what-if (on click)."""
+    from core.portfolio_fit import basic_fit, compute_fit
+
+    b = basic_fit(sym, price)
+
+    if b["holdings_count"] == 0:
+        st.warning(b["problem"] or "No holdings found.")
+        st.caption("The file needs a symbol column and a quantity column (avg_price is optional).")
+    elif b["held_qty"]:
+        avg_txt = f" · avg ₹{b['avg_price']:,.2f}" if b["avg_price"] else " · avg price not set"
+        pnl_txt = f" · P&L {b['pnl_pct']:+.1f}%" if b["pnl_pct"] is not None else ""
+        st.markdown(f"📦 **Holding:** {b['held_qty']} shares (₹{b['value']:,.0f}){avg_txt}{pnl_txt}")
+    else:
+        st.markdown("📦 **Holding:** not held yet")
+
+    st.markdown(f"🗂️ **V13 queue:** {'✅ in queue' if b['in_queue'] else '— not in queue'}")
+    st.markdown(f"🎯 **GTT:** {('₹' + format(gtt['nearest_gtt'], ',.2f') + ' set') if gtt else 'none set'}")
+
+    if b["holdings_count"] == 0:
+        return
+
+    st.caption(f"Source: {b['source']} · {b['holdings_count']} holdings")
+    st.divider()
+
+    if not st.session_state.get("pf_enabled"):
+        if st.button("📊 Show portfolio weight & sector exposure", key=f"pf_enable_{sym}"):
+            st.session_state["pf_enabled"] = True
+            st.rerun()
+        st.caption("Loads a price for each holding once (about 10–30 seconds), then it's instant for the rest of the hour.")
+        return
+
+    extra = st.number_input("What if I add (₹)", min_value=0, step=500, value=10000, key=f"fit_add_{sym}",
+                            help="Shows the weight after buying this much more of this stock.")
+    with st.spinner("Reading your portfolio..."):
+        fit = compute_fit(sym, price, sector, float(extra))
+
+    if fit is None:
+        st.caption("Your holdings file is empty.")
+        return
+
+    def fmt(x):
+        return "n/a" if x is None else f"{x:.1f}%"
+
+    c1, c2 = st.columns(2)
+    c1.metric("Portfolio weight", fmt(fit["weight_after"] if extra else fit["weight_now"]),
+              delta=(f"{fit['weight_after'] - (fit['weight_now'] or 0):+.1f} pts from now" if extra and fit["weight_after"] is not None else None),
+              delta_color="off")
+    if fit["sector"]:
+        c2.metric(f"{fit['sector']}", fmt(fit["sector_after"] if extra else fit["sector_now"]),
+                  delta=(f"{fit['sector_after'] - (fit['sector_now'] or 0):+.1f} pts from now" if extra and fit["sector_after"] is not None else None),
+                  delta_color="off")
+    else:
+        c2.metric("Sector weight", "n/a")
+
+    st.caption(
+        f"Now: {fmt(fit['weight_now'])} of ₹{fit['total_now']:,.0f} portfolio"
+        + (f" · {fit['sector_now']:.1f}% in {fit['sector']} across {fit['sector_holdings']} holding(s)" if fit["sector_now"] is not None and fit["sector"] else "")
+    )
+
+    shown_pos = fit["weight_after"] if extra else fit["weight_now"]
+    shown_sec = fit["sector_after"] if extra else fit["sector_now"]
+    warned = False
+    if shown_pos is not None and shown_pos > fit["position_warn"]:
+        st.warning(f"⚠️ This would be {shown_pos:.1f}% of your portfolio (alert level {fit['position_warn']:.0f}%).")
+        warned = True
+    if shown_sec is not None and shown_sec > fit["sector_warn"]:
+        st.warning(f"⚠️ {fit['sector']} would be {shown_sec:.1f}% of your portfolio (alert level {fit['sector_warn']:.0f}%).")
+        warned = True
+    if not warned:
+        st.caption("✅ Within your alert levels.")
+    if fit["excluded"]:
+        st.caption(f"Excluded (no price available): {', '.join(fit['excluded'])}")
