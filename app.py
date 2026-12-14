@@ -36,6 +36,7 @@ from ui.signals import render_signals_tab
 from ui.reference import render_reference_tab
 from ui.short_term_view import render_short_term_view_tab
 from ui.momentum_scan import render_momentum_scan
+from ui.exit_view import render_exit_tab
 
 st.set_page_config(page_title="My Screener", layout="wide", page_icon="📊")
 inject_custom_css()
@@ -79,11 +80,11 @@ st.markdown(
 )
 st.markdown('<div class="app-header"><span class="logo">📊</span><span class="title">My Screener</span></div>', unsafe_allow_html=True)
 
-PAGES = ["Single Stock", "Batch", "Compare", "Portfolio", "Alerts", "Signals", "Short Term View", "Reference"]
+PAGES = ["Single Stock", "Batch", "Compare", "Portfolio", "Alerts", "Signals", "Short Term View", "Reference", "Exit Planner"]
 # Bootstrap icon names (streamlit-option-menu uses the Bootstrap Icons set,
 # not emoji) — swap any of these for whatever fits better at
 # https://icons.getbootstrap.com/
-ICONS = ["search", "list-task", "bar-chart-line", "briefcase", "bell", "broadcast", "lightning", "book"]
+ICONS = ["search", "list-task", "bar-chart-line", "briefcase", "bell", "broadcast", "lightning", "book", "box-arrow-right"]
 
 # Translate a pending nav_target (set by Batch's "Go to Compare" button,
 # or anywhere else that wants to force a page jump) into an index for
@@ -149,3 +150,5 @@ elif active_page == "Short Term View":
     render_momentum_scan()
 elif active_page == "Reference":
     render_reference_tab()
+elif active_page == "Exit Planner":
+    render_exit_tab()

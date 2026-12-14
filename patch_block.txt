@@ -1,0 +1,105 @@
+# ================= 3. COMPUTE THE ANSWER =================
+    gates = compute_gates(fund_rate, tech_rate, d.get("avg_traded_value_cr"), price, gtt, graham)
+    fails = [label for label, ok in checks if ok is False]
+    bl = build_bottom_line(sym, verdict_text, passed, total, pp_pct, gates, fails, graham, price, gtt)
+    n_missing = sum([saved.get("pledge") is None, saved.get("eps_cagr_5yr") is None, hold is None])
+
+    # Simple = the decision page. Detailed = everything below the divider as well.
+    view_mode = st.radio("View", ["Simple", "Detailed"], horizontal=True, key="view_mode",
+                         label_visibility="collapsed")
+
+    render_red_flags(sym, d, fund, saved, hold, bank_flag)
+    render_thesis(sym)
+
+    # ================= 4. HERO: position + answer card | score dials =================
+    hero_l, hero_r = st.columns([5, 4])
+    with hero_l:
+        render_position_card(sym, price, d, fund, saved, fund_rate, bank_flag, graham)  # nothing if not held
+        with _card():
+            render_bottom_line(bl)
+
+            if bl.get("suggest_gtt_price"):
+                if st.button(f"➕ Set a GTT at ₹{bl['suggest_gtt_price']} (fair value)", key=f"quick_gtt_{sym}"):
+                    add_gtt_level(sym, bl["suggest_gtt_price"])
+                    st.success(f"GTT level ₹{bl['suggest_gtt_price']} added for {sym}.")
+                    st.rerun()
+
+            if short_term_eval and short_term_eval.get("decision"):
+                combined = combine_pp_and_short_term(_pp_tier_from_verdict(verdict_text), short_term_eval["decision"])
+                st.markdown(_combined_banner_html(combined), unsafe_allow_html=True)
+
+            notes = []
+            if n_missing:
+                notes.append(f"ℹ️ {n_missing} of 3 personal inputs not entered yet — add them under ✏️ Your inputs (Detailed view) for a fuller score.")
+            past_rejection = get_last_rejection(sym)
+            if past_rejection:
+                days_ago = days_since_rejection(sym)
+                when = "today" if days_ago == 0 else f"{days_ago}d ago"
+                if has_improved(sym, pp_pct, verdict_text):
+                    notes.append(f"📈 Worth a second look — rejected {when} at {past_rejection['score_pct']}%, now {pp_pct}%.")
+                else:
+                    notes.append(f"🚫 Rejected {when} (score {past_rejection['score_pct']}%) — still {pp_pct}% today.")
+            for n in notes:
+                st.caption(n)
+
+    with hero_r:
+        with _card():
+            gp, gs = st.columns(2)
+            with gp:
+                render_gauge(pp_pct, "PP FRAMEWORK", "gauge_pp", compact=True)
+                st.markdown(
+                    f'<div style="text-align:center; margin-top:-8px;">'
+                    f'<span style="color:{color}; font-weight:700; font-size:13px;">{icon} {html.escape(verdict_text.split(" — ")[0])}</span><br>'
+                    f'<span style="color:#9ca3af; font-size:11.5px;">{passed}/{total} checks</span></div>',
+                    unsafe_allow_html=True,
+                )
+            with gs:
+                render_gauge(sampat["pct"], "SAMPAT STRICT", "gauge_sampat", compact=True)
+                st.markdown(
+                    f'<div style="text-align:center; margin-top:-8px;">'
+                    f'<span style="color:{sampat["color"]}; font-weight:700; font-size:13px;">{sampat["icon"]} {html.escape(str(sampat["text"]))}</span><br>'
+                    f'<span style="color:#9ca3af; font-size:11.5px;">{sampat["passed"]}/{sampat["total"]} checks</span></div>',
+                    unsafe_allow_html=True,
+                )
+            st.markdown(
+                f'<div style="text-align:center; margin-top:6px;">'
+                f'{_delta_badge_html(pp_pct, prev_score_pct)} {_completeness_badge_html(checks)}</div>',
+                unsafe_allow_html=True,
+            )
+
+    # ================= 5. GATES + DEPLOY LINE + CATEGORY CHIPS =================
+    render_gates(gates)
+    render_deploy_line(gates)
+    render_category_chips(sections, checks)
+    render_what_changed(prev_score_pct, pp_pct, check_changes, has_prev_checks)
+
+    # ================= 6. BENTO: price map | portfolio fit =================
+    bl_col, br_col = st.columns([3, 2])
+    with bl_col:
+        with _card():
+            st.markdown("**🪜 Where the price sits**")
+            render_price_ladder(d, graham, gtt)
+    with br_col:
+        with _card():
+            st.markdown("**💼 Portfolio fit**")
+            render_portfolio_fit(sym, price, fund.get("sector"), gtt)
+
+    # ================= 7. PROS / CONS (top 3 each) =================
+    st.write("")
+    render_bull_bear(sections, checks, limit=3)
+
+    # ================= 8. DEPLOYMENT ADVISOR (only when a GTT is active) =================
+    if gtt_level is not None:
+        st.write("")
+        with _card():
+            render_deployment_advisor(sym, price, gtt_level, fund_rate, tech_rate)
+
+    with st.expander("🏁 Rank vs my V13 queue"):
+        render_queue_rank(sym, pp_pct)
+
+    if view_mode == "Simple":
+        return
+
+    # ---- Detailed view continues below ----
+    st.write("")
+    render_kpi_strip(sections, checks, bank_flag)

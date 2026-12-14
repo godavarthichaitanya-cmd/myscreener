@@ -60,6 +60,10 @@ from storage.portfolio import get_held_qty
 from storage.gtt_levels import add_level as add_gtt_level, remove_level as remove_gtt_level, get_levels as get_stored_gtt_levels
 from ui.exports import build_copy_summary, build_csv_bytes, build_pdf_bytes
 from data.indicators import calculate_ema
+from ui.decision_view import (
+    render_red_flag_banner, render_thesis, render_position_card, render_deploy_line,
+    render_category_chips, render_what_changed, render_queue_rank,
+)
 from ui.visuals import (
     render_gauge, compute_gates, render_gates, render_bull_bear, render_kpi_strip,
     render_price_ladder, build_bottom_line, render_bottom_line, render_portfolio_fit,
@@ -624,17 +628,6 @@ def render_check_changes(changes, has_prev_data):
         st.markdown(f"{arrow} **{label}** — {fmt(prev)} → {fmt(curr)}")
 
 
-def render_red_flags(checks):
-    fails = [label for label, ok in checks if ok is False]
-    nodata = [label for label, ok in checks if ok is None]
-    if fails:
-        st.markdown(f"❌ **Failing ({len(fails)}):** " + " · ".join(fails))
-    else:
-        st.markdown("✅ **No failing checks.**")
-    if nodata:
-        st.caption(f"➖ No data for: {' · '.join(nodata)}")
-
-
 def render_departures_board(title, checks):
     def sort_key(item):
         _, ok = item
@@ -851,15 +844,23 @@ def render_single_stock():
     gtt = get_gtt_distance(sym, price)
     gtt_level = gtt["nearest_gtt"] if gtt else None
 
-    # ================= 3. COMPUTE THE ANSWER =================
+# ================= 3. COMPUTE THE ANSWER =================
     gates = compute_gates(fund_rate, tech_rate, d.get("avg_traded_value_cr"), price, gtt, graham)
     fails = [label for label, ok in checks if ok is False]
     bl = build_bottom_line(sym, verdict_text, passed, total, pp_pct, gates, fails, graham, price, gtt)
     n_missing = sum([saved.get("pledge") is None, saved.get("eps_cagr_5yr") is None, hold is None])
 
-    # ================= 4. HERO: answer card | score dial =================
+    # Simple = the decision page. Detailed = everything below the divider as well.
+    view_mode = st.radio("View", ["Simple", "Detailed"], horizontal=True, key="view_mode",
+                         label_visibility="collapsed")
+
+    render_red_flag_banner(sym, d, fund, saved, hold, bank_flag)
+    render_thesis(sym)
+
+    # ================= 4. HERO: position + answer card | score dials =================
     hero_l, hero_r = st.columns([5, 4])
     with hero_l:
+        render_position_card(sym, price, d, fund, saved, fund_rate, bank_flag, graham)  # nothing if not held
         with _card():
             render_bottom_line(bl)
 
@@ -875,7 +876,7 @@ def render_single_stock():
 
             notes = []
             if n_missing:
-                notes.append(f"ℹ️ {n_missing} of 3 personal inputs not entered yet — add them under ✏️ Your inputs below for a fuller score.")
+                notes.append(f"ℹ️ {n_missing} of 3 personal inputs not entered yet — add them under ✏️ Your inputs (Detailed view) for a fuller score.")
             past_rejection = get_last_rejection(sym)
             if past_rejection:
                 days_ago = days_since_rejection(sym)
@@ -912,12 +913,13 @@ def render_single_stock():
                 unsafe_allow_html=True,
             )
 
-    # ================= 5. GATES + KPI CHIPS =================
+    # ================= 5. GATES + DEPLOY LINE + CATEGORY CHIPS =================
     render_gates(gates)
-    st.write("")
-    render_kpi_strip(sections, checks, bank_flag)
+    render_deploy_line(gates)
+    render_category_chips(sections, checks)
+    render_what_changed(prev_score_pct, pp_pct, check_changes, has_prev_checks)
 
-    # ================= 6. BENTO: price ladder | portfolio fit =================
+    # ================= 6. BENTO: price map | portfolio fit =================
     bl_col, br_col = st.columns([3, 2])
     with bl_col:
         with _card():
@@ -928,9 +930,9 @@ def render_single_stock():
             st.markdown("**💼 Portfolio fit**")
             render_portfolio_fit(sym, price, fund.get("sector"), gtt)
 
-    # ================= 7. PROS / CONS =================
+    # ================= 7. PROS / CONS (top 3 each) =================
     st.write("")
-    render_bull_bear(sections, checks, limit=4)
+    render_bull_bear(sections, checks, limit=3)
 
     # ================= 8. DEPLOYMENT ADVISOR (only when a GTT is active) =================
     if gtt_level is not None:
@@ -938,7 +940,15 @@ def render_single_stock():
         with _card():
             render_deployment_advisor(sym, price, gtt_level, fund_rate, tech_rate)
 
-    # ================= 9. FULL SCORECARD =================
+    with st.expander("🏁 Rank vs my V13 queue"):
+        render_queue_rank(sym, pp_pct)
+
+    if view_mode == "Simple":
+        return
+
+    # ---- Detailed view continues below ----
+    st.write("")
+    render_kpi_strip(sections, checks, bank_flag)    # ================= 9. FULL SCORECARD =================
     st.divider()
     st.markdown("### 📋 Full scorecard")
     oc1, oc2, _sp = st.columns([2, 2, 3])
