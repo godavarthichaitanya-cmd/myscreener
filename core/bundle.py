@@ -94,6 +94,11 @@ def fetch_stock_bundle(symbol: str) -> dict:
             f"until more history builds up."
         )
         
+    if (fund.get("data_source") or "").startswith("statements"):
+        data_warning = ((data_warning + " ") if data_warning else "") + (
+            "ℹ️ Yahoo's summary data was unavailable, so P/E, ROE, D/E, growth and FCF "
+            "are estimated from the financial statements.")
+
     # ---- Liquidity: 20-day average daily traded value, in ₹ crore ----
     avg_traded_value_cr = None
     if rows >= 20:

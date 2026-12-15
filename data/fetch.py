@@ -105,13 +105,132 @@ def _fetch_fundamentals_raw(symbol: str) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# STATEMENT-BASED FALLBACK for the fundamentals bundle
+# ---------------------------------------------------------------------------
+# Yahoo's `.info` summary is the endpoint most often blocked/throttled on
+# shared cloud IPs (e.g. Streamlit Community Cloud), while price history and
+# financial statements usually still work. When `.info` fails or comes back
+# without any of the key fields, P/E, ROE, D/E, revenue growth and FCF are
+# ESTIMATED from the statements instead. Same cache-poisoning rule as above:
+# the _raw function lets errors propagate (never cached); the public wrapper
+# catches them.
+
+_KEY_FIELDS = ("pe", "roe", "de", "revenue_growth_yoy")
+_FALLBACK_FIELDS = ("pe", "roe", "de", "revenue_growth_yoy", "fcf", "ocf")
+
+
+def _num(x):
+    try:
+        v = float(x)
+        return None if v != v else v
+    except Exception:
+        return None
+
+
+def _newest_first(df):
+    if df is None or getattr(df, "empty", True):
+        return None
+    try:
+        return df.sort_index(axis=1, ascending=False)
+    except Exception:
+        return df
+
+
+def _row(df, names):
+    if df is None:
+        return None
+    for n in names:
+        if n in df.index:
+            return df.loc[n]
+    return None
+
+
+def _first_val(df, names, pos=0):
+    r = _row(df, names)
+    if r is None or len(r) <= pos:
+        return None
+    return _num(r.iloc[pos])
+
+
+@st.cache_data(ttl=3600)
+def _fetch_fundamentals_from_statements_raw(symbol: str) -> dict:
+    stock = yf.Ticker(f"{symbol.upper()}.NS")
+    fin = _newest_first(stock.financials)
+    bs = _newest_first(stock.balance_sheet)
+    cf = _newest_first(stock.cashflow)
+    qis = _newest_first(stock.quarterly_income_stmt)
+    if fin is None and bs is None:
+        raise ValueError(f"No statements returned for {symbol}")
+
+    hist = stock.history(period="5d")
+    price = None
+    if hist is not None and not hist.empty and "Close" in hist:
+        closes = hist["Close"].dropna()
+        if not closes.empty:
+            price = float(closes.iloc[-1])
+
+    ni_names = ["Net Income", "Net Income Common Stockholders"]
+
+    # Net income: trailing 4 quarters if available, else latest annual
+    ni = None
+    q_ni = _row(qis, ni_names)
+    if q_ni is not None and len(q_ni) >= 4:
+        vals = [_num(v) for v in q_ni.iloc[:4]]
+        if all(v is not None for v in vals):
+            ni = sum(vals)
+    if ni is None:
+        ni = _first_val(fin, ni_names)
+
+    # Shares for EPS
+    shares = (_first_val(qis, ["Diluted Average Shares", "Basic Average Shares"])
+              or _first_val(fin, ["Diluted Average Shares", "Basic Average Shares"])
+              or _first_val(bs, ["Ordinary Shares Number", "Share Issued"]))
+
+    pe = None
+    if price and ni and shares and ni > 0:
+        pe = round(price / (ni / shares), 2)
+
+    # Equity, ROE, D/E
+    eq_names = ["Stockholders Equity", "Common Stock Equity"]
+    eq0, eq1 = _first_val(bs, eq_names, 0), _first_val(bs, eq_names, 1)
+    eqs = [e for e in (eq0, eq1) if e is not None and e > 0]
+    roe = round(ni / (sum(eqs) / len(eqs)) * 100, 2) if (ni is not None and eqs) else None
+
+    debt = _first_val(bs, ["Total Debt"])
+    de = round(debt / eq0, 2) if (debt is not None and eq0 and eq0 > 0) else None
+
+    # Revenue growth: latest quarter vs same quarter last year, else latest annual YoY
+    rev_names = ["Total Revenue", "Operating Revenue"]
+    growth = None
+    q_rev = _row(qis, rev_names)
+    if q_rev is not None and len(q_rev) >= 5:
+        a, b = _num(q_rev.iloc[0]), _num(q_rev.iloc[4])
+        if a is not None and b and b > 0:
+            growth = round((a / b - 1) * 100, 2)
+    if growth is None:
+        a, b = _first_val(fin, rev_names, 0), _first_val(fin, rev_names, 1)
+        if a is not None and b and b > 0:
+            growth = round((a / b - 1) * 100, 2)
+
+    # Cash flow
+    ocf = _first_val(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"])
+    fcf = _first_val(cf, ["Free Cash Flow"])
+    if fcf is None and ocf is not None:
+        capex = _first_val(cf, ["Capital Expenditure"])
+        if capex is not None:
+            fcf = ocf + capex      # capex is reported as a negative number
+
+    return {"pe": pe, "roe": roe, "de": de, "revenue_growth_yoy": growth, "fcf": fcf, "ocf": ocf}
+
+
 def fetch_fundamentals(symbol: str) -> dict:
     """
-    Public, uncached entry point for the fundamentals bundle above. Catches
-    fetch failures here (not inside the cached _raw function — see module
-    docstring) and returns an all-None dict shaped identically to a real
-    result, so downstream code can treat "genuinely no data" and "failed
-    to fetch" the same way without special-casing.
+    Public, uncached entry point. Uses Yahoo's `.info` summary when it works.
+    If it fails (or has none of the key fields), fills P/E, ROE, D/E, revenue
+    growth and FCF from the financial statements and tags the result with
+    data_source = "statements (estimated)". Otherwise returns an all-None dict
+    of the same shape. `data_source` is "info" for a normal result.
     """
     empty_result = {
         "pe": None, "roe": None, "de": None, "peg": None, "peg_estimated": False,
@@ -119,14 +238,32 @@ def fetch_fundamentals(symbol: str) -> dict:
         "fcf_positive": False, "insider_holding_proxy": None,
         "dividend_yield": None, "sector": None, "industry": None,
         "business_summary": None, "employees": None, "website": None,
+        "data_source": None,
     }
+    result = None
     try:
-        return _fetch_fundamentals_raw(symbol)
+        result = _fetch_fundamentals_raw(symbol)
     except Exception:
-        return empty_result
+        result = None
 
+    if result is not None and any(result.get(k) is not None for k in _KEY_FIELDS):
+        result = dict(result)
+        result["data_source"] = "info"
+        return result
 
-@st.cache_data(ttl=3600)
+    base = dict(result) if result else dict(empty_result)
+    base.setdefault("data_source", None)
+    try:
+        fb = _fetch_fundamentals_from_statements_raw(symbol)
+    except Exception:
+        fb = None
+    if fb and any(fb.get(k) is not None for k in _FALLBACK_FIELDS):
+        for k in _FALLBACK_FIELDS:
+            if base.get(k) is None and fb.get(k) is not None:
+                base[k] = fb[k]
+        base["fcf_positive"] = base.get("fcf") is not None and base["fcf"] > 0
+        base["data_source"] = "statements (estimated)"
+    return base@st.cache_data(ttl=3600)
 def _fetch_interest_coverage_raw(symbol: str):
     """
     Interest Coverage = EBIT / interest expense — how many times over a
