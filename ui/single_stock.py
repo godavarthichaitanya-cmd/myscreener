@@ -704,7 +704,7 @@ def _load_symbol(symbol):
         st.error(str(e))
         return False
     except Exception as e:
-        st.error(f"Could not fetch data: {type(e).__name__}: {str(e)[:150]}")
+        st.exception(e)
         return False
     st.session_state["bundle"] = bundle
     save_last_symbol(symbol)
