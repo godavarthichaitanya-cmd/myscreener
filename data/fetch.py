@@ -263,7 +263,9 @@ def fetch_fundamentals(symbol: str) -> dict:
                 base[k] = fb[k]
         base["fcf_positive"] = base.get("fcf") is not None and base["fcf"] > 0
         base["data_source"] = "statements (estimated)"
-    return base@st.cache_data(ttl=3600)
+    return base
+    
+@st.cache_data(ttl=3600)
 def _fetch_interest_coverage_raw(symbol: str):
     """
     Interest Coverage = EBIT / interest expense — how many times over a
